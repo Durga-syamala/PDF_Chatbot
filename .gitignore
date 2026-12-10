@@ -1,0 +1,26 @@
+.venv/
+.tmp/
+.env
+__pycache__/
+.pytest_cache/
+data/documents/*
+!data/documents/.gitkeep
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.log
+.streamlit/secrets.toml
+
+# Large files and generated data
+uploads/
+indexes/
+embeddings/
+cache/
+*.faiss
+*.pkl
+
+# IDE
+.vscode/
+.idea/
