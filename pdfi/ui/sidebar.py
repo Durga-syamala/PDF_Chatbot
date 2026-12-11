@@ -86,13 +86,37 @@ def _previous(svc: DocumentService) -> None:
                         st.session_state.active = None
                     st.rerun()
 
+def _provider_selector(svc: DocumentService) -> None:
+    """Allow users to switch between Ollama and Groq."""
+    current_provider = svc.s.llm_provider
+
+    selected_provider = st.selectbox(
+        "LLM Provider",
+        options=["ollama", "groq"],
+        index=["ollama", "groq"].index(current_provider),
+        format_func=lambda value: value.capitalize(),
+        key="llm_provider_selector",
+        help="Choose which LLM generates answers and summaries.",
+    )
+
+    if selected_provider != current_provider:
+        with friendly():
+            svc.set_llm_provider(selected_provider)
+            st.session_state.pop("health", None)
+            st.rerun()
 
 def render_sidebar(svc: DocumentService) -> Health:
     with st.sidebar:
         st.title("PDF Intelligence")
+
+        _provider_selector(svc)
+
         health = _status(svc)
+
         st.divider()
         _upload(svc, health)
+
         st.divider()
         _previous(svc)
+
     return health
