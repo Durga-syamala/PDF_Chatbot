@@ -12,7 +12,8 @@ import logging
 import os
 import shutil
 import time
-from dataclasses import dataclass
+
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -26,7 +27,7 @@ from pdfi.indexing import (OllamaEmbedder, build_chunks, chunk_text, load_chunks
                            CHUNKS_FILE)
 from pdfi.ingestion import convert_to_pdf, detect_format
 from pdfi.models import ProgressEvent
-from pdfi.qa import Answerer, Final, OllamaLLM, Reset, Token
+from pdfi.qa import Answerer, Final, GroqLLM, OllamaLLM, Reset, Token
 from pdfi.retrieval import build_retriever
 from pdfi.utils import PdfiError, close_logger, doc_logger, sha256_bytes
 from pathlib import PurePath
@@ -83,7 +84,40 @@ class DocumentService:
     def health(self) -> Health:
         res = validate_environment(self.s)
         return Health(all(r.ok for r in res), tuple(HealthItem(r.name, r.ok, r.detail) for r in res))
+    def set_llm_provider(self, provider: str) -> None:
+        """Switch the LLM provider for all currently open documents."""
+        provider = provider.strip().lower()
 
+        if provider not in {"ollama", "groq"}:
+            raise PdfiError(
+                f"Unsupported LLM provider: {provider}. "
+                "Choose 'ollama' or 'groq'."
+            )
+
+        new_settings = replace(self.s, llm_provider=provider)
+
+        # Build the new provider before changing the current configuration.
+        if provider == "ollama":
+            new_llm = OllamaLLM(new_settings)
+
+        else:
+            if not new_settings.groq_api_key.strip():
+                raise PdfiError(
+                    "GROQ_API_KEY is missing. Add it to your .env file."
+                )
+
+            new_llm = GroqLLM(
+                api_key=new_settings.groq_api_key,
+                model=new_settings.groq_model,
+                timeout=new_settings.http_timeout,
+            )
+
+        self.s = new_settings
+
+        # Update every document already open in this service.
+        for doc in self._open.values():
+            doc.llm = new_llm
+            doc.answerer.llm = new_llm
     # ---------------- registry ----------------
     def _read_meta(self, d: Path) -> dict | None:
         try:
@@ -208,15 +242,38 @@ class DocumentService:
             return chunks
         return with_uids(words, chunks)
 
+    def _create_llm(self):
+        """Create the configured LLM provider."""
+        if self._llm is not None:
+            return self._llm
+
+        provider = self.s.llm_provider
+
+        if provider == "ollama":
+            return OllamaLLM(self.s)
+
+        if provider == "groq":
+            return GroqLLM(
+                api_key=self.s.groq_api_key,
+                model=self.s.groq_model,
+                timeout=self.s.http_timeout,
+            )
+
+        raise PdfiError(
+            f"Unsupported LLM provider: {provider}. "
+            "Choose 'ollama' or 'groq'."
+        )
+
     def _register(self, sha, meta, words, chunks, retriever, log) -> _Open:
         d = self.s.doc_dir(sha)
-        llm = self._llm or OllamaLLM(self.s)
+        llm = self._create_llm()
         doc = _Open(sha=sha, dir=d, pdf=d / PDF_FILE, info=self._info(meta), words=words, chunks=chunks,
                     retriever=retriever, answerer=Answerer(words, retriever, llm, self.s, log), llm=llm,
                     log=log, messages=[], warnings=tuple(meta.get("warnings", [])))
         doc.messages = history.load(d, words, lambda m, cs: self._attach(m, cs))
         self._open[sha] = doc
         return doc
+    
 
     def close_document(self, sha: str) -> None:
         doc = self._open.pop(sha, None)

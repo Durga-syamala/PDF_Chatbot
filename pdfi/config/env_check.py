@@ -17,20 +17,36 @@ class CheckResult:
     detail: str
 
 
-def check_ollama(s: Settings | None = None) -> list[CheckResult]:
+
+def check_ollama(
+    s: Settings | None = None,
+    require_llm: bool = True,
+) -> list[CheckResult]:
     s = s or get_settings()
+
     try:
         r = httpx.get(f"{s.ollama_host}/api/tags", timeout=5)
         r.raise_for_status()
         names = {m.get("name", "") for m in r.json().get("models", [])}
     except Exception as e:
         return [CheckResult("ollama", False, f"cannot reach {s.ollama_host}: {e}")]
+
     out = [CheckResult("ollama", True, s.ollama_host)]
-    for label, model in (("llm_model", s.llm_model), ("embed_model", s.embed_model)):
-        # Ollama lists "name:tag"; "nomic-embed-text" matches "nomic-embed-text:latest"
+
+    models = []
+    if require_llm:
+        models.append(("llm_model", s.llm_model))
+
+    # Ollama is still required for local document embeddings.
+    models.append(("embed_model", s.embed_model))
+
+    for label, model in models:
         found = any(n == model or n.split(":")[0] == model for n in names)
-        out.append(CheckResult(label, found, model if found else f"{model} missing (run: ollama pull {model})"))
+        detail = model if found else f"{model} missing (run: ollama pull {model})"
+        out.append(CheckResult(label, found, detail))
+
     return out
+
 
 
 def check_tesseract(s: Settings | None = None) -> CheckResult:
@@ -69,9 +85,42 @@ def check_disk(s: Settings | None = None) -> CheckResult:
                        f"only {free:.1f} GB free on the data drive; need {s.min_free_gb:g} GB")
 
 
+
 def validate_environment(s: Settings | None = None) -> list[CheckResult]:
     s = s or get_settings()
-    return [*check_ollama(s), check_tesseract(s), check_data_dir(s), check_disk(s)]
+
+    if s.llm_provider == "ollama":
+        provider_checks = check_ollama(s)
+
+    elif s.llm_provider == "groq":
+        provider_checks = check_ollama(s, require_llm=False)
+
+        key_ok = bool(s.groq_api_key.strip())
+        provider_checks.append(
+            CheckResult(
+                "groq",
+                key_ok,
+                "Groq API key configured" if key_ok
+                else "GROQ_API_KEY is missing from .env"
+            )
+        )
+
+    else:
+        provider_checks = [
+            CheckResult(
+                "llm_provider",
+                False,
+                f"Unsupported provider: {s.llm_provider}"
+            )
+        ]
+
+    return [
+        *provider_checks,
+        check_tesseract(s),
+        check_data_dir(s),
+        check_disk(s),
+    ]
+
 
 
 def all_ok(results: list[CheckResult]) -> bool:

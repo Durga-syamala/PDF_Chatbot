@@ -7,6 +7,15 @@ import httpx
 
 from pdfi.config import Settings, get_settings
 from pdfi.utils import PdfiError, check_status, translate_error
+import os
+from groq import (
+    Groq,
+    APIConnectionError,
+    APITimeoutError,
+    AuthenticationError,
+    RateLimitError,
+    APIStatusError,
+)
 
 # Property order matters: evidence is generated BEFORE the answer, so quotes can be
 # validated before any answer text is shown.
@@ -59,3 +68,103 @@ class OllamaLLM:
                         break
         except httpx.HTTPError as e:
             raise translate_error(e) from None
+
+class GroqLLM:
+    """Groq chat client with streaming JSON responses."""
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        model: str | None = None,
+        timeout: float = 120,
+        client=None,
+    ):
+        self.model = model or os.getenv(
+            "GROQ_MODEL", "openai/gpt-oss-20b"
+        )
+
+        key = api_key or os.getenv("GROQ_API_KEY")
+
+        if client is None and not key:
+            raise PdfiError(
+                "GROQ_API_KEY is missing. Add it to your .env file."
+            )
+
+        self._client = client or Groq(
+            api_key=key,
+            timeout=timeout,
+        )
+
+    def stream(
+        self,
+        messages: list[dict],
+        schema: dict | None = ANSWER_SCHEMA,
+    ) -> Iterator[str]:
+
+        request_messages = list(messages)
+
+        # Groq JSON mode requires JSON to be mentioned in the prompt.
+        if schema and not any(
+            "json" in str(m.get("content", "")).lower()
+            for m in request_messages
+        ):
+            request_messages.insert(
+                0,
+                {
+                    "role": "system",
+                    "content": "Return your response as valid JSON."
+                }
+            )
+
+        kwargs = {
+            "model": self.model,
+            "messages": request_messages,
+            "stream": True,
+            "temperature": 0,
+            "max_completion_tokens": 512,
+        }
+
+        if schema:
+            kwargs["response_format"] = {"type": "json_object"}
+
+        try:
+            response = self._client.chat.completions.create(**kwargs)
+
+            for chunk in response:
+                if not chunk.choices:
+                    continue
+
+                piece = chunk.choices[0].delta.content
+
+                if piece:
+                    yield piece
+
+        except AuthenticationError:
+            raise PdfiError(
+                "Groq authentication failed. Check your GROQ_API_KEY."
+            ) from None
+
+        except RateLimitError:
+            raise PdfiError(
+                "Groq rate limit reached. Please try again later."
+            ) from None
+
+        except APITimeoutError:
+            raise PdfiError(
+                "Groq request timed out. Please try again."
+            ) from None
+
+        except APIConnectionError:
+            raise PdfiError(
+                "Could not connect to Groq. Check your internet connection."
+            ) from None
+
+        except APIStatusError:
+            raise PdfiError(
+                "Groq API returned an error. Check your model and API settings."
+            ) from None
+
+        except Exception:
+            raise PdfiError(
+                "Groq could not generate an answer."
+            ) from None
