@@ -24,3 +24,8 @@ cache/
 # IDE
 .vscode/
 .idea/
+# Local evaluation exports
+/2026-12-12T06-47_export.csv
+
+# Generated evaluation datasets and reports
+/data/evaluation/
