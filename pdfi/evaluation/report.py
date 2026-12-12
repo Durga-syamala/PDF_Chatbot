@@ -39,7 +39,8 @@ def save_report(dir_: Path, summary: dict, results: Sequence[CaseResult], name: 
     """Write <name>-<timestamp>.json and .md into dir_; return the JSON path."""
     dir_ = Path(dir_)
     dir_.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    
+    stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{time.time_ns() % 1_000_000_000:09d}"
     jp = dir_ / f"{name}-{stamp}.json"
     jp.write_text(json.dumps({"summary": summary, "results": [asdict(r) for r in results]},
                              ensure_ascii=False, indent=1), encoding="utf-8")

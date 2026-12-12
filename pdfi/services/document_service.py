@@ -31,6 +31,10 @@ from pdfi.qa import Answerer, Final, GroqLLM, OllamaLLM, Reset, Token
 from pdfi.retrieval import build_retriever
 from pdfi.utils import PdfiError, close_logger, doc_logger, sha256_bytes
 from pathlib import PurePath
+from pdfi.evaluation.generator import generate_dataset
+from pdfi.evaluation.storage import load_cached_dataset, save_cached_dataset
+from pdfi.evaluation.runner import run_evaluation
+from pdfi.evaluation.report import save_report
 import hashlib
 
 from . import history
@@ -283,6 +287,90 @@ class DocumentService:
     def delete_document(self, sha: str) -> None:
         self.close_document(sha)
         self._remove_dir(self.s.doc_dir(sha))
+
+    def get_or_generate_evaluation_dataset(
+        self,
+        sha: str,
+        max_questions: int = 20,
+        force_regenerate: bool = False,
+    ):
+        """Load a cached evaluation dataset or generate and persist a new one."""
+        doc = self._open_doc(sha)
+
+        meta = self._read_meta(doc.dir) or {}
+        content_hash = meta.get("content_hash") or _content_hash(doc.words)
+
+        if not force_regenerate:
+            cached = load_cached_dataset(self.s.data_dir, content_hash)
+            if cached is not None:
+                return cached
+
+        cases = generate_dataset(
+            chunks=doc.chunks,
+            words=doc.words,
+            llm=doc.llm,
+            max_questions=max_questions,
+        )
+
+        if not cases:
+            raise PdfiError(
+                "No valid evaluation questions could be generated for this document."
+            )
+
+        save_cached_dataset(
+            self.s.data_dir,
+            content_hash,
+            cases,
+        )
+
+        return cases
+    def evaluate_document(
+        self,
+        sha: str,
+        max_questions: int = 20,
+        force_regenerate: bool = False,
+        progress=None,
+    ):
+        """Evaluate one document and save its timestamped report."""
+
+        doc = self._open_doc(sha)
+
+        # Get generated or cached evaluation questions.
+        cases = self.get_or_generate_evaluation_dataset(
+            sha,
+            max_questions=max_questions,
+            force_regenerate=force_regenerate,
+        )
+
+        if not cases:
+            raise PdfiError("No evaluation cases are available.")
+
+        # Run existing retrieval and answer evaluation.
+        results, summary = run_evaluation(
+            cases=cases,
+            retriever=doc.retriever,
+            words=doc.words,
+            answerer=doc.answerer,
+            progress=progress,
+        )
+
+        # Keep reports separate from datasets.
+        report_dir = self.s.data_dir / "evaluation" / "reports" / sha
+
+        report_path = save_report(
+            dir_=report_dir,
+            summary=summary,
+            results=results,
+            name="evaluation",
+        )
+
+        return {
+            "document_sha": sha,
+            "cases": len(cases),
+            "summary": summary,
+            "results": results,
+            "report_path": report_path,
+        }
 
     @staticmethod
     def _remove_dir(d: Path) -> None:
