@@ -173,3 +173,17 @@ def test_live_nomic_embeddings_and_retrieval(tmp_path):
     for query, want in [("how much is the invoice?", 0), ("what produces energy in a cell?", 1),
                         ("can I return a product?", 3)]:
         assert index.search(emb.embed_query(query), 1)[0][0] == want
+
+
+def test_query_embeddings_are_cached():
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        return httpx.Response(200, json={"embeddings": [[3.0, 4.0]]})
+
+    e = OllamaEmbedder(Settings(), client=httpx.Client(base_url="http://x", transport=httpx.MockTransport(handler)))
+    a, b = e.embed_query("refund window"), e.embed_query("refund window")
+    assert len(calls) == 1 and (a == b).all()
+    e.embed_query("other question")
+    assert len(calls) == 2

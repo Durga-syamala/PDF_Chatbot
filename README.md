@@ -1,7 +1,7 @@
 
 # PDF Intelligence chatbot
 
-Ask questions about a PDF. Everything runs on your computer: PyMuPDF and pdfplumber read the text and tables,
+Ask questions about a PDF (DOCX, HTML and Markdown uploads are converted to PDF first). Everything runs on your computer: PyMuPDF and pdfplumber read the text and tables,
 Tesseract OCRs scanned pages, Ollama runs the models, FAISS and BM25 find the right passages. Every answer is
 checked against the document and shows the pages it came from; clicking a page opens a preview with only the
 supporting sentence (or table row) highlighted.
@@ -18,14 +18,27 @@ supporting sentence (or table row) highlighted.
    .venv\Scripts\pip install -r requirements.txt
    copy .env.example .env      # then edit the paths
    .venv\Scripts\python scripts\check_env.py
+   .venv\Scripts\python init_database.py     # creates the login database (data/auth.db)
    .venv\Scripts\streamlit run app.py
    ```
 
-`.env` keys: `TESSERACT_CMD`, `OLLAMA_HOST`, `LLM_MODEL`, `EMBED_MODEL`, `DATA_DIR`, `OCR_DPI` (200), `OCR_LANG` (eng).
+`.\run.ps1` does all of the above in one step (add `-Dashboards` to also start the two dashboards on ports 8502/8503).
+
+`.env` keys: `TESSERACT_CMD`, `OLLAMA_HOST`, `LLM_MODEL`, `EMBED_MODEL`, `DATA_DIR`, `OCR_DPI` (200), `OCR_LANG` (eng),
+`LLM_PROVIDER` (`ollama` default, or `groq` with `GROQ_API_KEY` / `GROQ_MODEL`; the sidebar can switch provider; Groq
+sends the retrieved passages to a hosted service, so Ollama is the fully local mode), `DATABASE_URL` (login database,
+default `data/auth.db`).
 Optional tuning: `TOP_K` (12 candidates per retriever), `CONTEXT_CHUNKS` (3 always sent), `ANSWER_CHUNKS` (8 max incl.
 relevant extras and neighbours), `LLM_NUM_CTX` (4096), `LLM_MAX_TOKENS` (512), `QUERY_EXPANSION` / `FALLBACK_RETRY` (1).
 Use forward slashes or a quoted path for `DATA_DIR`. Limits (page warning at 50, hard limit 200, file size 50 MB,
 2 GB free disk) live in `pdfi/config/settings.py`.
+
+## Accounts and data isolation
+
+Register on first launch; each user's PDFs, indexes and chats live in `data/users/<user-id>/`. The evaluation and
+monitoring dashboards also require login and show only your own documents. Documents processed before login
+existed stay in `data/documents/`; move them to an account with
+`python init_database.py --adopt-legacy <username>`. `scripts/run_eval.py` now needs `--user <user-id>`.
 
 ## Using it
 
@@ -34,7 +47,8 @@ Use forward slashes or a quoted path for `DATA_DIR`. Limits (page warning at 50,
   instantly (matched by SHA-256).
 - One PDF is active at a time. **Previous PDFs** lists everything processed, with Open and Delete. Each PDF keeps
   its own chat in `data/documents/<sha256>/`, restored when you reopen it.
-- Each question is answered on its own (no memory of earlier questions). **Summarize** gives a short summary built
+- Each question is answered on its own. A short follow-up ("When does it start?", "What about the penalty?") is
+  searched together with your previous question, but the answer is still checked against your own wording. **Summarize** gives a short summary built
   only from the document's text. **Clear chat** wipes the chat. **Copy** copies one answer.
 - "The document does not contain sufficient supporting information." means the model could not back its answer
   with a verbatim quote from the PDF. That is deliberate.
@@ -70,7 +84,18 @@ come only from validated quotes. The PDF is never modified.
 - Initials after words outside the built-in label list (for example "Schedule A.") can make a citation include one
   neighbouring sentence; it never drops the cited one.
 
+## Dashboards, logs and health
+
+- `streamlit run evaluation_dashboard.py` (evaluate a document, compare reports) and
+  `streamlit run retrieval_dashboard.py` (processing overview) are separate apps with their own login.
+- Auth events (register, login ok/failed/blocked, password change, account deletion) go to `data/auth_audit.log`
+  with user ids only, never passwords or usernames. Per-document traces stay in `processing.log`.
+- Health: the sidebar shows Ollama/Tesseract status; `scripts/check_env.py` prints it; Streamlit itself serves
+  `/_stcore/health` for monitors.
+
 ## Tests
 
+`scripts\run_eval.py ... --min hit_rate=0.8` exits 1 when a retrieval metric falls below its minimum (for CI).
 `.venv\Scripts\python -m pytest -m "not live"` runs offline (fake embedder and LLM). `pytest` alone also runs the
-`live` tests against real Ollama. See `docs/ARCHITECTURE.md` for the layering and design decisions.
+`live` tests against real Ollama. See `docs/ARCHITECTURE.md` for the layering and design decisions. GitHub Actions (`.github/workflows/tests.yml`)
+runs the offline suite on every push.

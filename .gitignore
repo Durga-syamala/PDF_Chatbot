@@ -27,5 +27,9 @@ cache/
 # Local evaluation exports
 /2026-12-12T06-47_export.csv
 
+# Auth database and per-user data
+/data/auth.db
+/data/users/
+
 # Generated evaluation datasets and reports
 /data/evaluation/

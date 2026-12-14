@@ -9,7 +9,10 @@ from tests.fakes import FakeEmbedder, ScriptedLLM, js
 SCRIPT = """
 import streamlit as st
 from pdfi.ui import main
-main.get_service = lambda: st.session_state['svc']
+main.get_service = lambda uid: st.session_state['svc']
+main.render_auth = lambda: {'id': 'test-user', 'username': 'tester'}
+main.render_logout = lambda user: None
+main.render_account = lambda user: None
 main.run()
 """
 QUOTE = "The refund window is thirty days from delivery."

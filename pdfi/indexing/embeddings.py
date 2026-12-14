@@ -35,6 +35,7 @@ class OllamaEmbedder:
         self.s = s or get_settings()
         self.model = self.s.embed_model
         self._client = client or httpx.Client(base_url=self.s.ollama_host, timeout=self.s.http_timeout)
+        self._qcache: dict[str, np.ndarray] = {}      # repeated/fallback queries skip the Ollama call
 
     def _embed(self, inputs: list[str]) -> np.ndarray:
         try:
@@ -54,4 +55,10 @@ class OllamaEmbedder:
         return self._embed([DOC_PREFIX + t[:MAX_CHARS] for t in texts])
 
     def embed_query(self, text: str) -> np.ndarray:
-        return self._embed([QUERY_PREFIX + text[:MAX_CHARS]])[0]
+        v = self._qcache.get(text)
+        if v is None:
+            v = self._embed([QUERY_PREFIX + text[:MAX_CHARS]])[0]
+            if len(self._qcache) >= 256:
+                self._qcache.pop(next(iter(self._qcache)))
+            self._qcache[text] = v
+        return v

@@ -4,7 +4,8 @@ from pathlib import Path
 
 import streamlit as st
 
-from pdfi.services import DocumentService
+from pdfi.services import DocumentService, user_settings
+from pdfi.ui.auth import render_auth, render_logout
 from pdfi.evaluation.report_manager import (
     list_reports,
     load_report,
@@ -20,8 +21,8 @@ st.set_page_config(
 
 
 @st.cache_resource
-def get_service():
-    return DocumentService()
+def get_service(user_id: str):
+    return DocumentService(settings=user_settings(user_id))
 
 
 def show_report(report):
@@ -47,10 +48,15 @@ def show_report(report):
 
 
 def main():
+    user = render_auth()
+    if user is None:
+        return
+    render_logout(user)
+
     st.title("📊 PDF Evaluation Dashboard")
     st.caption("Evaluate documents and compare historical reports.")
 
-    svc = get_service()
+    svc = get_service(user["id"])
 
     documents = [
         doc for doc in svc.list_documents()

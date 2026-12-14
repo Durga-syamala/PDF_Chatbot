@@ -13,6 +13,11 @@ app.py
 
 Enforced by `tests/test_architecture.py`.
 
+Multi-user: `pdfi/database` (SQLAlchemy models/engine, leaf package) backs `services/auth_service.py`
+(argon2 hashes, hashed server-side session tokens). `services/user_scope.user_settings(user_id)` points
+`data_dir` at `data/users/<user_id>/`; the app, dashboards and scripts all use it, so one user's runtime layout
+below lives under their own folder.
+
 ## Core invariants
 1. **Coordinates**: PDF points, top-left origin, original 1-based page numbers, in the *displayed* (rotated) page space. Rotation is applied once, at ingestion (`extraction/native.py`). OCR px -> pt via `pt = px * 72 / dpi` (`models/geometry.py`).
 2. **Word is atomic**: `Word{text, bbox, page, block, line, word_no, source, conf}`. Native, OCR and table words share one type.
@@ -30,8 +35,9 @@ Ingest: upload -> sha256 -> `data/documents/<sha256>/` -> validate (size, page l
 Ask: question (answered independently) -> BM25 top-k + FAISS top-k -> RRF fusion -> keyword-overlap rerank -> top 3 chunks -> prompt with chunk ids -> LLM JSON -> validate quote -> citation range -> page + highlight.
 
 ## Runtime layout
+Per user (`<user-id>` from the login database); `data/auth.db` and `data/auth_audit.log` sit beside `data/users/`.
 ```
-data/documents/<sha256>/
+data/users/<user-id>/documents/<sha256>/
   original.pdf  meta.json  progress.json  words.jsonl  processing.log
   tables.jsonl  chunks.json  embeddings.npy  embeddings.meta.json  faiss.index  bm25.json
   chat_history.jsonl
@@ -51,6 +57,7 @@ data/documents/<sha256>/
 | services | facade for UI | 4–12 |
 | ui | Streamlit | 12 |
 | utils | hashing, logging | any |
+| database | SQLAlchemy models/engine for accounts and sessions (leaf) | multi-user |
 
 ## Decisions
 - JSONL for words (streamable, page-at-a-time writes); `.npy` + FAISS `IndexFlatIP` on normalized vectors (small corpora, CPU, exact).
@@ -89,6 +96,14 @@ a fake embedder and a scripted LLM: exact-sentence highlight pixels, table-row a
 (invented quote, wrong number), question independence, restart without re-extract/re-embed, resume after a failed
 embed, per-document chats and delete, tampered history, PDF bytes unchanged. `tests/test_ui.py` adds AppTest flows
 (clear chat, refusal, Ollama down). `tests/test_integration_live.py` (marker `live`) uses the real models.
+
+## Phase 15: accounts, providers, operations
+
+- Auth: argon2 passwords, SHA-256-hashed server-side session tokens (12 h), lockout after 5 failures / 15 min,
+  change password / delete account (also deletes the user's files), audit log with user ids only.
+- LLM provider: `LLM_PROVIDER` ollama | groq (`qa/llm.py`), switchable per service from the sidebar.
+- Follow-ups: `qa/followup.py` widens retrieval with the previous question; prompts and validation never see it.
+- Ops: `run.ps1`, `.github/workflows/tests.yml` (offline suite), `scripts/run_eval.py --min metric=value` as a gate.
 
 ## Phase 14: optimization and docs
 

@@ -35,3 +35,7 @@ def test_app_only_imports_ui_and_services():
 def test_leaf_packages():
     assert _pdfi_deps("utils") == set()
     assert _pdfi_deps("models") == set()
+
+
+def test_database_is_a_leaf_below_services():
+    assert _pdfi_deps("database") <= {"models", "utils"}

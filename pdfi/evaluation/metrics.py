@@ -77,3 +77,15 @@ def aggregate(results: Sequence[CaseResult], k: int | None = None) -> dict:
             "answer_ms_p95": _pct(ans_ms, 0.95),
         })
     return out
+
+
+def check_thresholds(summary: dict, minimums: dict[str, float]) -> list[str]:
+    """Return one message per metric that is missing or below its minimum (empty list = pass)."""
+    failures = []
+    for name, floor in minimums.items():
+        v = summary.get(name)
+        if v is None:
+            failures.append(f"{name}: not measured")
+        elif v < floor:
+            failures.append(f"{name}: {v:.3f} < {floor:.3f}")
+    return failures
