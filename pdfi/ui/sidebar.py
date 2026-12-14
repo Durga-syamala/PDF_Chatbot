@@ -107,8 +107,6 @@ def _provider_selector(svc: DocumentService) -> None:
 
 def render_sidebar(svc: DocumentService) -> Health:
     with st.sidebar:
-        st.title("PDF Intelligence")
-
         _provider_selector(svc)
 
         health = _status(svc)
