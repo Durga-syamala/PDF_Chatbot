@@ -10,4 +10,6 @@ pytest==9.2.0
 python-dotenv==1.2.4
 rank_bm25==0.2.2
 streamlit==1.68.0
-groq
+groq==1.7.0
+SQLAlchemy==2.1.10
+argon2-cffi==25.1.0

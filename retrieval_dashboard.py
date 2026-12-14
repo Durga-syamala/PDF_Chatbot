@@ -5,7 +5,8 @@ from pathlib import Path
 
 import streamlit as st
 
-from pdfi.config import get_settings
+from pdfi.services import user_settings
+from pdfi.ui.auth import render_auth, render_logout
 
 
 st.set_page_config(
@@ -14,10 +15,15 @@ st.set_page_config(
     layout="wide",
 )
 
+user = render_auth()
+if user is None:
+    st.stop()
+render_logout(user)
+
 st.title("PDF Chatbot - Monitoring Dashboard")
 st.caption("Live overview of documents processed by the PDF chatbot")
 
-settings = get_settings()
+settings = user_settings(user["id"])
 DOCUMENTS_DIR = settings.documents_dir
 
 

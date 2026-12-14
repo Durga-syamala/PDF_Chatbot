@@ -458,7 +458,9 @@ def test_progress_is_monotonic_numeric_and_never_shows_chunking_or_early_100():
 SCRIPT = """
 import streamlit as st
 from pdfi.ui import main
-main.get_service = lambda: st.session_state['svc']
+main.get_service = lambda uid: st.session_state['svc']
+main.render_auth = lambda: {'id': 'test-user', 'username': 'tester'}
+main.render_logout = lambda user: None
 main.run()
 """
 

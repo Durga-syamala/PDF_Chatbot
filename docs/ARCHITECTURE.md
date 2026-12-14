@@ -13,6 +13,11 @@ app.py
 
 Enforced by `tests/test_architecture.py`.
 
+Multi-user: `pdfi/database` (SQLAlchemy models/engine, leaf package) backs `services/auth_service.py`
+(argon2 hashes, hashed server-side session tokens). `services/user_scope.user_settings(user_id)` points
+`data_dir` at `data/users/<user_id>/`; the app, dashboards and scripts all use it, so one user's runtime layout
+below lives under their own folder.
+
 ## Core invariants
 1. **Coordinates**: PDF points, top-left origin, original 1-based page numbers, in the *displayed* (rotated) page space. Rotation is applied once, at ingestion (`extraction/native.py`). OCR px -> pt via `pt = px * 72 / dpi` (`models/geometry.py`).
 2. **Word is atomic**: `Word{text, bbox, page, block, line, word_no, source, conf}`. Native, OCR and table words share one type.

@@ -18,6 +18,7 @@ supporting sentence (or table row) highlighted.
    .venv\Scripts\pip install -r requirements.txt
    copy .env.example .env      # then edit the paths
    .venv\Scripts\python scripts\check_env.py
+   .venv\Scripts\python init_database.py     # creates the login database (data/auth.db)
    .venv\Scripts\streamlit run app.py
    ```
 
@@ -26,6 +27,13 @@ Optional tuning: `TOP_K` (12 candidates per retriever), `CONTEXT_CHUNKS` (3 alwa
 relevant extras and neighbours), `LLM_NUM_CTX` (4096), `LLM_MAX_TOKENS` (512), `QUERY_EXPANSION` / `FALLBACK_RETRY` (1).
 Use forward slashes or a quoted path for `DATA_DIR`. Limits (page warning at 50, hard limit 200, file size 50 MB,
 2 GB free disk) live in `pdfi/config/settings.py`.
+
+## Accounts and data isolation
+
+Register on first launch; each user's PDFs, indexes and chats live in `data/users/<user-id>/`. The evaluation and
+monitoring dashboards also require login and show only your own documents. Documents processed before login
+existed stay in `data/documents/`; move them to an account with
+`python init_database.py --adopt-legacy <username>`. `scripts/run_eval.py` now needs `--user <user-id>`.
 
 ## Using it
 
