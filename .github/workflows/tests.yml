@@ -1,0 +1,21 @@
+name: tests
+on:
+  push:
+  pull_request:
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    env:
+      TESSERACT_CMD: /usr/bin/tesseract
+      DATA_DIR: ${{ github.workspace }}/.ci-data
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - run: pip install -r requirements.txt
+      # Fake embedder and scripted LLM: no Ollama needed. Live tests are skipped.
+      - run: python -m pytest -m "not live" -q

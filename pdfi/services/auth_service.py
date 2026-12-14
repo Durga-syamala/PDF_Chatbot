@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -15,6 +16,7 @@ from pdfi.database import ensure_schema
 from pdfi.database.engine import SessionLocal
 from pdfi.database.models import LoginFailure, User, UserSession
 
+log = logging.getLogger("pdfi.auth")
 password_hasher = PasswordHasher()
 # Verified against when the username is unknown, so response time doesn't reveal which names exist.
 _DUMMY_HASH = password_hasher.hash("dummy-password-for-timing")
@@ -27,6 +29,23 @@ MAX_PASSWORD_LEN = 128
 
 class AccountLockedError(ValueError):
     """Too many failed logins for this username."""
+
+
+def configure_audit_log(path) -> None:
+    """Write auth events to a rotating file (once). Events carry user ids, never usernames or passwords."""
+    from logging.handlers import RotatingFileHandler
+    if any(isinstance(h, RotatingFileHandler) for h in log.handlers):
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    h = RotatingFileHandler(path, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+    h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    log.addHandler(h)
+    log.setLevel(logging.INFO)
+
+
+def _anon(username: str) -> str:
+    """Short stable tag for a username that has no account (so repeated probing is visible, the name is not)."""
+    return hashlib.sha256(username.encode()).hexdigest()[:8]
 
 
 def _token_hash(token: str) -> str:
@@ -46,6 +65,10 @@ class AuthService:
     def __init__(self, session_factory=None):
         if session_factory is None:
             ensure_schema()          # create any missing tables (idempotent)
+            from pdfi.database.engine import DATABASE_URL
+            if DATABASE_URL.startswith("sqlite"):
+                from pathlib import Path
+                configure_audit_log(Path(DATABASE_URL.split("///", 1)[1]).with_name("auth_audit.log"))
         self.session_factory = session_factory or SessionLocal
 
     # ---------------- accounts ----------------
@@ -64,6 +87,7 @@ class AuthService:
             except IntegrityError:
                 db.rollback()
                 raise ValueError("Username already exists.")
+            log.info("register user=%s", user.id)
             return {"id": user.id, "username": user.username}
 
     def authenticate(self, username: str, password: str):
@@ -78,6 +102,7 @@ class AuthService:
                     LoginFailure.username == username, LoginFailure.attempted_at > window)
             )
             if failures >= MAX_FAILED_LOGINS:
+                log.warning("login blocked (locked) name=%s", _anon(username))
                 raise AccountLockedError(
                     f"Too many failed attempts. Try again in {LOCKOUT_MINUTES} minutes.")
 
@@ -90,12 +115,14 @@ class AuthService:
                 pass
 
             if not ok:
+                log.warning("login failed user=%s", user.id if user else f"unknown:{_anon(username)}")
                 db.add(LoginFailure(username=username))
                 db.commit()
                 return None
 
             db.execute(delete(LoginFailure).where(LoginFailure.username == username))
             db.commit()
+            log.info("login ok user=%s", user.id)
             return {"id": user.id, "username": user.username}
 
     def change_password(self, user_id: str, old_password: str, new_password: str) -> None:
@@ -114,6 +141,7 @@ class AuthService:
                        .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
                        .values(revoked_at=datetime.now(timezone.utc)))
             db.commit()
+            log.info("password changed, sessions revoked user=%s", user_id)
 
     def delete_account(self, user_id: str, password: str) -> None:
         """Delete the user, their sessions and failure records. Files are removed by the caller."""
@@ -129,6 +157,7 @@ class AuthService:
             db.execute(delete(LoginFailure).where(LoginFailure.username == user.username))
             db.delete(user)
             db.commit()
+            log.info("account deleted user=%s", user_id)
 
     # ---------------- sessions ----------------
     def create_session(self, user_id: str) -> str:

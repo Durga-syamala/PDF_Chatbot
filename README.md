@@ -22,7 +22,12 @@ supporting sentence (or table row) highlighted.
    .venv\Scripts\streamlit run app.py
    ```
 
-`.env` keys: `TESSERACT_CMD`, `OLLAMA_HOST`, `LLM_MODEL`, `EMBED_MODEL`, `DATA_DIR`, `OCR_DPI` (200), `OCR_LANG` (eng).
+`.\run.ps1` does all of the above in one step (add `-Dashboards` to also start the two dashboards on ports 8502/8503).
+
+`.env` keys: `TESSERACT_CMD`, `OLLAMA_HOST`, `LLM_MODEL`, `EMBED_MODEL`, `DATA_DIR`, `OCR_DPI` (200), `OCR_LANG` (eng),
+`LLM_PROVIDER` (`ollama` default, or `groq` with `GROQ_API_KEY` / `GROQ_MODEL`; the sidebar can switch provider; Groq
+sends the retrieved passages to a hosted service, so Ollama is the fully local mode), `DATABASE_URL` (login database,
+default `data/auth.db`).
 Optional tuning: `TOP_K` (12 candidates per retriever), `CONTEXT_CHUNKS` (3 always sent), `ANSWER_CHUNKS` (8 max incl.
 relevant extras and neighbours), `LLM_NUM_CTX` (4096), `LLM_MAX_TOKENS` (512), `QUERY_EXPANSION` / `FALLBACK_RETRY` (1).
 Use forward slashes or a quoted path for `DATA_DIR`. Limits (page warning at 50, hard limit 200, file size 50 MB,
@@ -79,8 +84,18 @@ come only from validated quotes. The PDF is never modified.
 - Initials after words outside the built-in label list (for example "Schedule A.") can make a citation include one
   neighbouring sentence; it never drops the cited one.
 
+## Dashboards, logs and health
+
+- `streamlit run evaluation_dashboard.py` (evaluate a document, compare reports) and
+  `streamlit run retrieval_dashboard.py` (processing overview) are separate apps with their own login.
+- Auth events (register, login ok/failed/blocked, password change, account deletion) go to `data/auth_audit.log`
+  with user ids only, never passwords or usernames. Per-document traces stay in `processing.log`.
+- Health: the sidebar shows Ollama/Tesseract status; `scripts/check_env.py` prints it; Streamlit itself serves
+  `/_stcore/health` for monitors.
+
 ## Tests
 
 `scripts\run_eval.py ... --min hit_rate=0.8` exits 1 when a retrieval metric falls below its minimum (for CI).
 `.venv\Scripts\python -m pytest -m "not live"` runs offline (fake embedder and LLM). `pytest` alone also runs the
-`live` tests against real Ollama. See `docs/ARCHITECTURE.md` for the layering and design decisions.
+`live` tests against real Ollama. See `docs/ARCHITECTURE.md` for the layering and design decisions. GitHub Actions (`.github/workflows/tests.yml`)
+runs the offline suite on every push.
