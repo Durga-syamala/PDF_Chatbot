@@ -22,3 +22,13 @@ def test_user_cannot_see_another_users_documents(settings, sample_pdf):
     sha = sa.ingest("t.pdf", sample_pdf.read_bytes()).info.sha256
     assert [d.sha256 for d in sa.list_documents()] == [sha]
     assert sb.list_documents() == []
+
+
+def test_delete_user_data_removes_only_that_user(settings, monkeypatch):
+    import pdfi.services.user_scope as us
+    monkeypatch.setattr(us, "get_settings", lambda: settings)
+    for u in ("user-a", "user-b"):
+        (us.user_settings(u).data_dir / "documents").mkdir(parents=True)
+    us.delete_user_data("user-a")
+    assert not us.user_settings("user-a").data_dir.exists()
+    assert us.user_settings("user-b").data_dir.exists()

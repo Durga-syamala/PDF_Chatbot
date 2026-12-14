@@ -10,13 +10,13 @@ from sqlalchemy import select
 
 from pdfi.config import get_settings
 from pdfi.database import models
-from pdfi.database.base import Base
-from pdfi.database.engine import SessionLocal, engine
+from pdfi.database import ensure_schema
+from pdfi.database.engine import SessionLocal
 from pdfi.services import user_settings
 
 
 def initialize_database():
-    Base.metadata.create_all(bind=engine)
+    ensure_schema()
     print("Database initialized successfully!")
 
 

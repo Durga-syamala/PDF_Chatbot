@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import streamlit as st
 
+from pdfi.services import delete_user_data
 from pdfi.services.auth_service import AuthService
 
 
 SESSION_KEY = "auth_token"
 
 
+@st.cache_resource
 def _get_auth_service() -> AuthService:
     return AuthService()
 
@@ -119,3 +121,38 @@ def render_logout(user: dict) -> None:
         st.session_state.pop(SESSION_KEY, None)
         st.session_state.pop("active", None)
         st.rerun()
+
+
+def render_account(user: dict) -> None:
+    """Sidebar: change password and delete account."""
+    auth = _get_auth_service()
+    with st.sidebar.expander("Account"):
+        with st.form("change_password_form", clear_on_submit=True):
+            old = st.text_input("Current password", type="password")
+            new = st.text_input("New password", type="password")
+            confirm = st.text_input("Confirm new password", type="password")
+            if st.form_submit_button("Change password"):
+                if new != confirm:
+                    st.error("Passwords do not match.")
+                else:
+                    try:
+                        auth.change_password(user["id"], old, new)
+                        # All sessions were revoked; start a fresh one for this browser.
+                        st.session_state[SESSION_KEY] = auth.create_session(user["id"])
+                        st.success("Password changed.")
+                    except ValueError as exc:
+                        st.error(str(exc))
+
+        with st.form("delete_account_form", clear_on_submit=True):
+            st.caption("Deletes your account and ALL your documents and chats. This cannot be undone.")
+            pw = st.text_input("Password to confirm", type="password")
+            if st.form_submit_button("Delete my account"):
+                try:
+                    auth.delete_account(user["id"], pw)
+                except ValueError as exc:
+                    st.error(str(exc))
+                else:
+                    delete_user_data(user["id"])
+                    st.cache_resource.clear()
+                    st.session_state.clear()
+                    st.rerun()

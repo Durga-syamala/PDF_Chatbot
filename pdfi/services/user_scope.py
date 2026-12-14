@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 from dataclasses import replace
 
 from pdfi.config import Settings, get_settings
@@ -15,3 +16,8 @@ def user_settings(user_id: str, base: Settings | None = None) -> Settings:
         raise ValueError("Invalid user id.")
     base = base or get_settings()
     return replace(base, data_dir=base.data_dir / "users" / user_id)
+
+
+def delete_user_data(user_id: str) -> None:
+    """Remove everything stored for a user (documents, indexes, chats, reports)."""
+    shutil.rmtree(user_settings(user_id).data_dir, ignore_errors=True)

@@ -102,3 +102,71 @@ def test_session_cannot_access_another_user(auth):
 
     assert authenticated_user["id"] == user1["id"]
     assert authenticated_user["id"] != user2["id"]
+
+
+# ---------------------------------------------------------------- P1 hardening
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import update
+
+from pdfi.database.models import UserSession
+from pdfi.services.auth_service import AccountLockedError, MAX_FAILED_LOGINS
+
+
+def test_password_policy_requires_letter_and_digit(auth):
+    with pytest.raises(ValueError):
+        auth.register("policyuser1", "onlyletters")
+    with pytest.raises(ValueError):
+        auth.register("policyuser2", "12345678")
+
+
+def test_lockout_after_repeated_failures_then_blocks_even_correct_password(auth):
+    auth.register("lockuser01", "Test@12345")
+    for _ in range(MAX_FAILED_LOGINS):
+        assert auth.authenticate("lockuser01", "wrong-pass1") is None
+    with pytest.raises(AccountLockedError):
+        auth.authenticate("lockuser01", "Test@12345")
+
+
+def test_success_clears_failures(auth):
+    auth.register("lockuser02", "Test@12345")
+    for _ in range(MAX_FAILED_LOGINS - 1):
+        auth.authenticate("lockuser02", "wrong-pass1")
+    assert auth.authenticate("lockuser02", "Test@12345")
+    for _ in range(MAX_FAILED_LOGINS - 1):
+        assert auth.authenticate("lockuser02", "wrong-pass1") is None
+
+
+def test_unknown_user_counts_failures_without_error(auth):
+    assert auth.authenticate("nobody_here", "whatever1") is None
+
+
+def test_expired_session_rejected_and_purged(auth):
+    user = auth.register("expireuser", "Test@12345")
+    token = auth.create_session(user["id"])
+    with auth.session_factory() as db:
+        db.execute(update(UserSession).values(expires_at=datetime.now(timezone.utc) - timedelta(days=8)))
+        db.commit()
+    assert auth.get_session_user(token) is None
+    assert auth.purge_expired_sessions() == 1
+
+
+def test_change_password_revokes_sessions(auth):
+    user = auth.register("changeuser", "Test@12345")
+    token = auth.create_session(user["id"])
+    with pytest.raises(ValueError):
+        auth.change_password(user["id"], "wrong-old1", "NewPass@123")
+    auth.change_password(user["id"], "Test@12345", "NewPass@123")
+    assert auth.get_session_user(token) is None
+    assert auth.authenticate("changeuser", "NewPass@123")
+    assert auth.authenticate("changeuser", "Test@12345") is None
+
+
+def test_delete_account(auth):
+    user = auth.register("deleteuser", "Test@12345")
+    token = auth.create_session(user["id"])
+    with pytest.raises(ValueError):
+        auth.delete_account(user["id"], "wrong-pass1")
+    auth.delete_account(user["id"], "Test@12345")
+    assert auth.get_session_user(token) is None
+    assert auth.authenticate("deleteuser", "Test@12345") is None

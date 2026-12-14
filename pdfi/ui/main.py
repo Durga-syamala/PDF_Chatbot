@@ -6,13 +6,13 @@ import streamlit as st
 
 from pdfi.services import DocumentService, user_settings
 
-from .auth import render_auth, render_logout
+from .auth import render_account, render_auth, render_logout
 from .chat import render_chat
 from .errors import friendly
 from .sidebar import render_sidebar
 
 
-@st.cache_resource
+@st.cache_resource(max_entries=8, ttl=6 * 3600)   # bounds memory: evicted users reload on demand
 def get_service(user_id: str) -> DocumentService:
     """Create one isolated DocumentService per authenticated user."""
     return DocumentService(settings=user_settings(user_id))
@@ -32,6 +32,7 @@ def run() -> None:
         return
 
     render_logout(user)
+    render_account(user)
 
     # Every user receives a separate storage directory and service.
     svc = get_service(user["id"])
