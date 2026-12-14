@@ -1,7 +1,7 @@
 
 # PDF Intelligence chatbot
 
-Ask questions about a PDF. Everything runs on your computer: PyMuPDF and pdfplumber read the text and tables,
+Ask questions about a PDF (DOCX, HTML and Markdown uploads are converted to PDF first). Everything runs on your computer: PyMuPDF and pdfplumber read the text and tables,
 Tesseract OCRs scanned pages, Ollama runs the models, FAISS and BM25 find the right passages. Every answer is
 checked against the document and shows the pages it came from; clicking a page opens a preview with only the
 supporting sentence (or table row) highlighted.
@@ -42,7 +42,8 @@ existed stay in `data/documents/`; move them to an account with
   instantly (matched by SHA-256).
 - One PDF is active at a time. **Previous PDFs** lists everything processed, with Open and Delete. Each PDF keeps
   its own chat in `data/documents/<sha256>/`, restored when you reopen it.
-- Each question is answered on its own (no memory of earlier questions). **Summarize** gives a short summary built
+- Each question is answered on its own. A short follow-up ("When does it start?", "What about the penalty?") is
+  searched together with your previous question, but the answer is still checked against your own wording. **Summarize** gives a short summary built
   only from the document's text. **Clear chat** wipes the chat. **Copy** copies one answer.
 - "The document does not contain sufficient supporting information." means the model could not back its answer
   with a verbatim quote from the PDF. That is deliberate.
@@ -80,5 +81,6 @@ come only from validated quotes. The PDF is never modified.
 
 ## Tests
 
+`scripts\run_eval.py ... --min hit_rate=0.8` exits 1 when a retrieval metric falls below its minimum (for CI).
 `.venv\Scripts\python -m pytest -m "not live"` runs offline (fake embedder and LLM). `pytest` alone also runs the
 `live` tests against real Ollama. See `docs/ARCHITECTURE.md` for the layering and design decisions.

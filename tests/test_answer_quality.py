@@ -368,7 +368,7 @@ def test_service_maps_reset_to_answer_reset(settings, two_fact_pdf):
     from pdfi.services import AnswerReset
     svc = DocumentService(settings, embedder=FakeEmbedder(), llm=ScriptedLLM(""))
     sha = svc.ingest("t.pdf", two_fact_pdf).info.sha256
-    svc._open[sha].answerer.stream = lambda q: iter([Token("partial "), Reset(),
+    svc._open[sha].answerer.stream = lambda q, context="": iter([Token("partial "), Reset(),
                                                     Final(__import__("pdfi.qa", fromlist=["QAResult"]).QAResult(q, REFUSAL, True, "x"))])
     kinds = [type(e).__name__ for e in svc.ask(sha, "anything?")]
     assert kinds == ["AnswerPiece", "AnswerReset", "AnswerDone"]

@@ -27,7 +27,7 @@ from pdfi.indexing import (OllamaEmbedder, build_chunks, chunk_text, load_chunks
                            CHUNKS_FILE)
 from pdfi.ingestion import convert_to_pdf, detect_format
 from pdfi.models import ProgressEvent
-from pdfi.qa import Answerer, Final, GroqLLM, OllamaLLM, Reset, Token
+from pdfi.qa import Answerer, Final, GroqLLM, OllamaLLM, Reset, Token, retrieval_context
 from pdfi.retrieval import build_retriever
 from pdfi.utils import PdfiError, close_logger, doc_logger, sha256_bytes
 from pathlib import PurePath
@@ -408,7 +408,8 @@ class DocumentService:
         doc = self._open[sha]
         question = question.strip()
         user = ChatMessage("user", question)
-        for ev in doc.answerer.stream(question):
+        prev = next((m.text for m in reversed(doc.messages) if m.role == "user" and m.kind == "answer"), None)
+        for ev in doc.answerer.stream(question, retrieval_context(question, prev)):
             if isinstance(ev, Token):
                 yield AnswerPiece(ev.text)
             elif isinstance(ev, Reset):

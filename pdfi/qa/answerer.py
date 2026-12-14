@@ -1,6 +1,6 @@
 """Evidence-only question answering.
 
-Flow per question (independent, no history):
+Flow per question (answered on its own; a follow-up only widens retrieval with the previous question):
   retrieve passages (question + controlled expansions, hybrid) -> LLM (JSON, evidence first) ->
   validate every quote verbatim against the retrieved passages -> only then stream the answer,
   checking numbers, names and support against the validated quotes.
@@ -109,13 +109,14 @@ class Answerer:
         return sim
 
     # ---- public API ----
-    def stream(self, question: str) -> Iterator[Token | Reset | Final]:
+    def stream(self, question: str, context: str = "") -> Iterator[Token | Reset | Final]:
         """Yield Token pieces of the *validated* answer, then one Final. If a check fails after
         some text was shown, Final carries the refusal and the UI must replace the text. If the
         first attempt is refused and a wider retrieval finds new passages, a Reset is yielded (when
         text was already shown) and a second attempt streams; both are fully validated."""
         q = question.strip()
-        first = self.retriever.retrieve(q) if q else None
+        rq = f"{context} {q}".strip() if context else q      # retrieval-only context (follow-ups)
+        first = self.retriever.retrieve(rq) if q else None
         hits = first.hits if first else []
         intent = first.plan.intent if first else "general"
         final, shown = None, False
@@ -129,7 +130,7 @@ class Answerer:
             yield final
             return
 
-        second = self.retriever.retrieve(q, deep=True, previous=first.candidates)
+        second = self.retriever.retrieve(rq, deep=True, previous=first.candidates)
         tried = {h.chunk.chunk_id for h in hits}
         fresh = [h.chunk.chunk_id for h in second.hits if h.chunk.chunk_id not in tried]
         if not fresh:                                    # nothing new to read: a retry cannot help
